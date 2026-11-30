@@ -1,0 +1,5 @@
+/build/
+/tests/out/
+/TPadLike.exe
+/TPadLike.ini
+*.zip

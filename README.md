@@ -2,6 +2,8 @@
 
 Windows 用の軽量な Unicode テキストエディタです。TeraPad の操作感を参考に、内部を Unicode（UTF-16）で作り直しました。絵文字や、Shift_JIS に無い文字も、そのまま表示・編集できます。
 
+**[ダウンロード（最新版の zip）](https://github.com/noz-ele/TPadLike/releases/latest)**
+
 外部 DLL に依存しない単一の実行ファイル（約 350 KB）です。設定はレジストリを使わず、実行ファイルと同じフォルダーの INI ファイルに保存します。
 
 TPadLike は TeraPad の作者・公式とは無関係の別のソフトウェアで、TeraPad のコードは含みません。

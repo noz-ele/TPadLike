@@ -95,6 +95,15 @@ Buffer converted(View source, Newline ending, Pos breaks, Pos oldLength) {
     return buffer;
 }
 
+bool stampOf(HANDLE file, Stamp& stamp) {
+    BY_HANDLE_FILE_INFORMATION info;
+    if (!GetFileInformationByHandle(file, &info)) return false;
+    stamp.exists = true;
+    stamp.written = uint64_t(info.ftLastWriteTime.dwHighDateTime) << 32 | info.ftLastWriteTime.dwLowDateTime;
+    stamp.size = uint64_t(info.nFileSizeHigh) << 32 | info.nFileSizeLow;
+    return true;
+}
+
 bool write(HANDLE file, const char* data, DWORD size) {
     DWORD written;
     return size == 0 || (WriteFile(file, data, size, &written, nullptr) && written == size);
@@ -342,6 +351,16 @@ bool replaceWith(TempFile& temporary, const wchar_t* destination, Failure& failu
 
 }
 
+bool stampOf(const wchar_t* path, Stamp& stamp) {
+    stamp = {};
+    // Asking for the attributes alone succeeds whatever sharing other handles allow, and follows links as load does.
+    File file{CreateFileW(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, 0, nullptr)};
+    if (file.handle != INVALID_HANDLE_VALUE) return stampOf(file.handle, stamp);
+    const DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+}
+
 bool wellFormed(View text) {
     for (size_t p = 0; p < text.size(); ++p) {
         if (high(text[p]) && p + 1 < text.size() && low(text[p + 1])) ++p;
@@ -566,6 +585,7 @@ void Document::clear() {
     resetHistory();
     markSaved();
     substituted_ = unified_ = false;
+    stamp_ = {};
 }
 
 bool Document::load(const wchar_t* path, Encoding requested, bool lossy, Failure* failure) {
@@ -578,6 +598,9 @@ bool Document::load(const wchar_t* path, Encoding requested, bool lossy, Failure
     LARGE_INTEGER size;
     if (!GetFileSizeEx(file.handle, &size)) return fail(result, Reason::Open, GetLastError());
     if (size.QuadPart < 0 || size.QuadPart > maxText) return fail(result, Reason::TooLarge);
+    // Taken before the bytes are read, so that a write during the read shows as a change afterwards.
+    Stamp opened;
+    stampOf(file.handle, opened);
     Encoding format = requested == Encoding::Auto ? Encoding::Utf8 : requested;
     bool replaced = false;
     Buffer decoded;
@@ -673,6 +696,7 @@ bool Document::load(const wchar_t* path, Encoding requested, bool lossy, Failure
     if (mixed) saved_ = UINT64_MAX;
     substituted_ = replaced;
     unified_ = mixed;
+    stamp_ = opened;
     return true;
 }
 
@@ -733,6 +757,7 @@ bool Document::save(const wchar_t* path, Encoding format, Newline breaks, Failur
     if (!FlushFileBuffers(output.handle)) return fail(result, Reason::Write, GetLastError());
     if (!output.close()) return fail(result, Reason::Write, GetLastError());
     if (!replaceWith(cleanup, path, result)) return false;
+    stampOf(path, stamp_);
     substituted_ = false;
     markSaved();
     return true;

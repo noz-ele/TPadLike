@@ -8,7 +8,7 @@
 #include <shellapi.h>
 
 enum Command : UINT {
-    New = 1000, Open, Save, SaveAs, SaveFormat, Reload, ReloadUtf8, ReloadBom, Reload932, NewWindow, Close,
+    New = 1000, Open, Save, SaveAs, SaveFormat, Reload, ReloadUtf8, ReloadBom, Reload932, Close,
     SaveClose, ReadOnly, Undo, Redo, Cut, Copy, Paste, PasteBlock, Delete, SelectAll, SelectRectangle,
     CopyLine, CutLine, DeleteLine, DuplicateLine, Indent, Unindent, SpaceIndent, SpaceUnindent,
     Upper, Lower, FullWidth, HalfWidth,
@@ -20,6 +20,9 @@ enum Command : UINT {
 };
 
 enum class WrapMode { Off, Columns, Window };
+
+// How the file at App::path compares with what the document last read from it or wrote to it.
+enum class Disk { Same, Changed, Missing };
 
 struct Point { pad::Pos row = 0, col = 0; };
 
@@ -143,6 +146,9 @@ struct App {
     wchar_t pendingHigh = 0;
     std::wstring composition, query, replacement, statusNote;
     std::wstring path, exe, ini, languageFile;
+    Disk disk = Disk::Same;
+    // watch is signalled when something in the folder of path changes; watchWait then posts a message to main.
+    HANDLE watch = INVALID_HANDLE_VALUE, watchWait = nullptr;
     Language language;
     bool searchReplacing = false, searchReverse = false, searchEscapes = true;
     // sizing: the user is dragging the window frame. slowWrap: the last full wrap index took long enough to stutter.
@@ -227,6 +233,15 @@ struct App {
     bool confirm();
     bool save(bool as = false, const Format* format = nullptr);
     bool open(const std::wstring& name, pad::Encoding encoding = pad::Encoding::Auto, bool check = true);
+    // Reads path again without asking about unsaved edits, keeping the caret's row and the scroll position.
+    bool reload(pad::Encoding encoding = pad::Encoding::Auto);
+    // Watches the folder of path, in place of the folder watched before, and takes the file as unchanged.
+    void follow();
+    void unfollow();
+    // Waits for the next change in the watched folder.
+    void awaitChange();
+    // Compares the file at path with the document's stamp, and shows a difference in the title and the status bar.
+    void checkDisk();
     std::wstring choosePath(bool save);
     void spawn(const std::wstring& path = L"");
     void drop(HDROP handle);

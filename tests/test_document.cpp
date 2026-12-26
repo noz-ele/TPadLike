@@ -1,5 +1,5 @@
 // TPadLike Document 層のテスト(読み込み・保存・編集/Undo のファジング・上限・修正済み不具合・失敗理由)。
-// 使い方: test_document.exe [only=load|save|fuzz|limits|known|reasons|utf16|ini|fast] [seed=N] [scale=P]
+// 使い方: test_document.exe [only=load|save|fuzz|limits|known|reasons|utf16|ini|fast|stamp] [seed=N] [scale=P]
 //   seed  乱数の基準シード(既定 1)。scale  反復回数の百分率(既定 100)。
 #include "document.h"
 #include "ini.h"
@@ -1391,6 +1391,86 @@ void fastPathTests() {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// K. ファイルの記録(Stamp): 読み込み・保存した時点の更新日時とサイズ
+
+bool setWriteTime(const std::wstring& path, uint64_t ticks) {
+    HANDLE h = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    const FILETIME time{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
+    const bool ok = SetFileTime(h, nullptr, nullptr, &time) != 0;
+    return CloseHandle(h) && ok;
+}
+
+void stampTests() {
+    section("K. ファイルの記録");
+    const auto path = P(L"stamp.txt");
+    const auto current = [&](Stamp& now) { return stampOf(path.c_str(), now); };
+    Stamp now;
+    {
+        Document d;
+        CHECK(!d.stamp().exists);
+        CHECK(writeBytes(path, "one\r\n"));
+        CHECK(d.load(path.c_str(), Encoding::Auto));
+        CHECK(current(now) && now.exists && now.size == 5 && now.written != 0 && now == d.stamp());
+        // 外部でサイズが変わる。
+        CHECK(writeBytes(path, "one\r\ntwo\r\n"));
+        CHECK(current(now) && now.exists && now != d.stamp());
+        // 失敗した読み込みは記録を変えない。
+        const Stamp before = d.stamp();
+        CHECK(!d.load(P(L"stamp-missing.txt").c_str(), Encoding::Auto) && d.stamp() == before);
+        // 読み込み直すと一致する。
+        CHECK(d.load(path.c_str(), Encoding::Auto) && current(now) && now == d.stamp());
+        // サイズが同じでも更新日時が変われば違いになる。
+        CHECK(setWriteTime(path, d.stamp().written + 20000000));
+        CHECK(current(now) && now.size == d.stamp().size && now != d.stamp());
+        // 保存すると、保存後のファイルと一致する。
+        setText(d, L"three");
+        CHECK(d.save(path.c_str(), Encoding::Utf8, Newline::CrLf));
+        CHECK(current(now) && now.size == 5 && now == d.stamp());
+        // 失敗した保存は記録を変えない。
+        const Stamp saved = d.stamp();
+        CHECK(!d.save(P(L"nodir-stamp\\x.txt").c_str(), Encoding::Utf8, Newline::CrLf) && d.stamp() == saved);
+        // 別のファイルへ保存すると、そのファイルの記録になる。
+        const auto other = P(L"stamp-other.txt");
+        setText(d, L"three plus");
+        CHECK(d.save(other.c_str(), Encoding::Utf8, Newline::CrLf));
+        Stamp otherNow;
+        CHECK(stampOf(other.c_str(), otherNow) && otherNow == d.stamp() && d.stamp().size == 10);
+        // 直接上書き経路(ハードリンク)でも一致する。
+        const auto link = P(L"stamp-link.txt");
+        if (CreateHardLinkW(link.c_str(), other.c_str(), nullptr)) {
+            setText(d, L"linked");
+            CHECK(d.save(other.c_str(), Encoding::Utf8, Newline::CrLf));
+            CHECK(stampOf(other.c_str(), otherNow) && otherNow == d.stamp() && d.stamp().size == 6);
+        } else {
+            SKIP("ハードリンクを作れないため、直接上書き経路の記録は未確認");
+        }
+        d.clear();
+        CHECK(!d.stamp().exists);
+    }
+    // 他のハンドルが共有なしで開いていても調べられる(読み込みはできない)。
+    {
+        Document d;
+        CHECK(d.load(path.c_str(), Encoding::Auto));
+        HANDLE holder = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        CHECK(holder != INVALID_HANDLE_VALUE);
+        CHECK(current(now) && now == d.stamp());
+        Document blocked;
+        CHECK(!blocked.load(path.c_str(), Encoding::Auto));
+        CloseHandle(holder);
+    }
+    // 無いファイル・無いフォルダは「無い」と分かる。フォルダそのものは調べられない。
+    {
+        CHECK(DeleteFileW(path.c_str()));
+        CHECK(current(now) && !now.exists);
+        CHECK(stampOf(P(L"nodir-stamp\\x.txt").c_str(), now) && !now.exists);
+        now.exists = true;
+        CHECK(!stampOf(dir().c_str(), now) && !now.exists);
+    }
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -1417,6 +1497,7 @@ int wmain(int argc, wchar_t** argv) {
         if (only.empty() || only == L"utf16") utf16Tests();
         if (only.empty() || only == L"ini") iniTests();
         if (only.empty() || only == L"fast") fastPathTests();
+        if (only.empty() || only == L"stamp") stampTests();
     } catch (const std::exception& e) {
         CHECK(!"予期しない例外");
         info("例外: %s", e.what());

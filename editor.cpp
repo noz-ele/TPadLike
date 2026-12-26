@@ -745,6 +745,8 @@ void App::refreshTitle() {
     std::wstring title = name;
     if (doc.dirty()) title += L" *";
     if (readOnly) title.append(L" [").append(language.text(L"ReadOnlyTitle", L"読み取り専用")).append(L"]");
+    if (disk == Disk::Changed) title.append(L" [").append(language.text(L"ChangedTitle", L"外部で変更")).append(L"]");
+    if (disk == Disk::Missing) title.append(L" [").append(language.text(L"MissingTitle", L"削除済み")).append(L"]");
     title += L" — TPadLike";
     wchar_t existing[512];
     GetWindowTextW(main, existing, _countof(existing));

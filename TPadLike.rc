@@ -51,6 +51,18 @@ BEGIN
     PUSHBUTTON "", IDCANCEL, 146, 61, 54, 15
 END
 
+IDD_CONFLICT DIALOGEX 0, 0, 262, 92
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "TPadLike"
+FONT 9, "Yu Gothic UI"
+BEGIN
+    ICON "", IDC_CONFLICT_ICON, 10, 10, 20, 20
+    LTEXT "", IDC_CONFLICT_TEXT, 40, 10, 212, 50, SS_NOPREFIX
+    PUSHBUTTON "", IDC_OVERWRITE, 10, 68, 78, 15
+    PUSHBUTTON "", IDC_RELOAD, 92, 68, 78, 15
+    DEFPUSHBUTTON "", IDCANCEL, 174, 68, 78, 15
+END
+
 IDD_OPTIONS_EDIT DIALOGEX 0, 0, 250, 150
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 FONT 9, "Yu Gothic UI"
@@ -113,8 +125,8 @@ BEGIN
 END
 
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -123,11 +135,11 @@ BEGIN
         BLOCK "041104b0"
         BEGIN
             VALUE "FileDescription", "TPadLike"
-            VALUE "FileVersion", "0.1.0"
+            VALUE "FileVersion", "0.2.0"
             VALUE "InternalName", "TPadLike"
             VALUE "OriginalFilename", "TPadLike.exe"
             VALUE "ProductName", "TPadLike"
-            VALUE "ProductVersion", "0.1.0"
+            VALUE "ProductVersion", "0.2.0"
         END
     END
     BLOCK "VarFileInfo"

@@ -11,6 +11,7 @@
 #include <new>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 using namespace pad;
 
@@ -28,6 +29,11 @@ constexpr wchar_t wrapModeSetting[] = L"WrapMode";
 constexpr unsigned wrapPresets[] = {80, 100, 120};
 constexpr wchar_t englishIni[] = L"Language_en.ini";
 constexpr UINT dragTimer = 1;
+// watchTimer runs out a short while after the watched folder changed, so that a burst of changes is examined once.
+constexpr UINT watchTimer = 2;
+constexpr UINT watchDelay = 300;
+// Posted by a thread pool thread when the watch whose handle is the WPARAM was signalled.
+constexpr UINT folderChanged = WM_APP + 1;
 constexpr unsigned recentCount = 10;
 
 std::wstring field(HWND dialog, int id) {
@@ -172,6 +178,31 @@ INT_PTR CALLBACK formatDialog(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     }
     if (LOWORD(w) == IDCANCEL) { EndDialog(hwnd, IDCANCEL); return TRUE; }
     return FALSE;
+}
+
+// Returns the button chosen: IDC_OVERWRITE, IDC_RELOAD or IDCANCEL. Enter alone never overwrites.
+INT_PTR CALLBACK conflictDialog(HWND hwnd, UINT msg, WPARAM w, LPARAM) {
+    if (msg == WM_INITDIALOG) {
+        SendDlgItemMessageW(hwnd, IDC_CONFLICT_ICON, STM_SETICON, reinterpret_cast<WPARAM>(LoadIconW(nullptr, IDI_WARNING)), 0);
+        SetDlgItemTextW(hwnd, IDC_CONFLICT_TEXT, app.language.text(L"SaveConflict",
+            L"このファイルは、開いた後に他のプログラムによって変更されています。\n\n"
+            L"上書き保存すると、その変更は失われます。読み込み直すと、ここでの編集内容は失われます。"));
+        SetDlgItemTextW(hwnd, IDC_OVERWRITE, app.language.text(L"OverwriteButton", L"上書き保存(&S)"));
+        SetDlgItemTextW(hwnd, IDC_RELOAD, app.language.text(L"ReloadButton", L"読み込み直す(&R)"));
+        SetDlgItemTextW(hwnd, IDCANCEL, app.language.text(L"CancelButton", L"キャンセル"));
+        MessageBeep(MB_ICONWARNING);
+        SetFocus(GetDlgItem(hwnd, IDCANCEL));
+        return FALSE;
+    }
+    if (msg != WM_COMMAND) return FALSE;
+    const UINT id = LOWORD(w);
+    if (id != IDC_OVERWRITE && id != IDC_RELOAD && id != IDCANCEL) return FALSE;
+    EndDialog(hwnd, id);
+    return TRUE;
+}
+
+void CALLBACK folderSignalled(void* watch, BOOLEAN) {
+    PostMessageW(app.main, folderChanged, reinterpret_cast<WPARAM>(watch), 0);
 }
 
 // The dialog offers the face and the size only; weight and slant stay as the INI has them.
@@ -481,8 +512,15 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         case WM_CLOSE: if (app.confirm()) DestroyWindow(hwnd); return 0;
         case WM_QUERYENDSESSION: return app.confirm() ? TRUE : FALSE;
         case WM_DESTROY:
+            app.unfollow();
             if (app.search) DestroyWindow(app.search);
             PostQuitMessage(0);
+            return 0;
+        case WM_ACTIVATEAPP:
+            if (w) app.checkDisk();
+            break;
+        case folderChanged:
+            if (reinterpret_cast<HANDLE>(w) == app.watch) SetTimer(hwnd, watchTimer, watchDelay, nullptr);
             return 0;
         case WM_INITMENUPOPUP: app.menuState(reinterpret_cast<HMENU>(w)); return 0;
         case WM_COMMAND: app.command(LOWORD(w)); return 0;
@@ -550,6 +588,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
             if (app.dragging) app.drag({GET_X_LPARAM(l), GET_Y_LPARAM(l)}, false);
             return 0;
         case WM_TIMER:
+            if (w == watchTimer) {
+                KillTimer(hwnd, watchTimer);
+                // Asked for first, so that a change made during the check is signalled.
+                app.awaitChange();
+                app.checkDisk();
+            }
             if (w == dragTimer && app.dragging) {
                 POINT p;
                 GetCursorPos(&p);
@@ -985,7 +1029,6 @@ void App::menu() {
     item(reload, Reload932, L"Shift_JIS (CP932)");
     item(reload, ReloadUtf16, L"UTF-16 LE");
     separator(file);
-    item(file, NewWindow, language.text(L"MenuNewWindow", L"新しいウィンドウ(&W)"));
     item(file, ReadOnly, language.text(L"MenuReadOnly", L"読み取り専用(&D)\tCtrl+Shift+N"));
     item(file, SaveClose, language.text(L"MenuSaveClose", L"保存して閉じる(&V)\tCtrl+E"));
     item(file, Close, language.text(L"MenuClose", L"閉じる(&X)\tCtrl+W"));
@@ -1026,6 +1069,8 @@ void App::menu() {
     item(convert, Upper, language.text(L"MenuUpper", L"大文字に変換\tCtrl+Shift+L"));
     item(convert, HalfWidth, language.text(L"MenuHalfWidth", L"半角に変換"));
     item(convert, FullWidth, language.text(L"MenuFullWidth", L"全角に変換\tCtrl+Shift+G"));
+    separator(edit);
+    item(edit, Reload, language.text(L"MenuRefresh", L"更新(&E)\tF5"));
 
     HMENU view = submenu(bar, language.text(L"MenuView", L"表示(&V)"));
     HMENU zoomMenu = submenu(view, language.text(L"MenuZoom", L"ズーム(&Z)"));
@@ -1258,6 +1303,14 @@ std::wstring saveError(const Failure& failure, Encoding encoding) {
 bool App::save(bool as, const Format* format) {
     std::wstring destination = as || path.empty() ? choosePath(true) : path;
     if (destination.empty()) return false;
+    if (!path.empty() && CompareStringOrdinal(destination.c_str(), -1, path.c_str(), -1, TRUE) == CSTR_EQUAL) {
+        checkDisk();
+        if (disk == Disk::Changed) {
+            const auto choice = DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_CONFLICT), main, conflictDialog, 0);
+            if (choice == IDC_RELOAD) reload();
+            if (choice != IDC_OVERWRITE) return false;
+        }
+    }
     if (doc.substituted() && MessageBoxW(main, language.text(L"ConfirmSaveSubstituted",
         L"この文書は不正なバイト列を置換文字に置き換えて読み込んだものです。"
         L"保存すると元の不正なバイト列は失われます。保存しますか？"), L"TPadLike", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
@@ -1285,9 +1338,11 @@ bool App::save(bool as, const Format* format) {
     }
     doc.encoding = encoding;
     doc.markSaved();
+    disk = Disk::Same;
     std::wstring message = language.text(L"Saved", L"保存しました。");
     if (path != destination) {
         path = std::move(destination);
+        follow();
         const auto problem = applyProfile();
         if (!problem.empty()) message.append(L" ").append(problem);
         refresh();
@@ -1312,6 +1367,7 @@ bool App::open(const std::wstring& name, Encoding encoding, bool check) {
         if (!doc.load(filename.c_str(), encoding, true, &failure)) { alert(openError(failure).c_str()); return false; }
     }
     path = std::move(filename);
+    follow();
     const DWORD attributes = GetFileAttributesW(path.c_str());
     readOnly = doc.substituted() || (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY));
     std::wstring notice = applyProfile();
@@ -1328,6 +1384,67 @@ bool App::open(const std::wstring& name, Encoding encoding, bool check) {
     if (!notice.empty()) note(std::move(notice));
     addRecent(path);
     return true;
+}
+
+bool App::reload(Encoding encoding) {
+    const Point at = position(caret);
+    const Pos top = scrollY, left = scrollX;
+    const auto filename = path;
+    if (filename.empty() || !open(filename, encoding, false)) return false;
+    caret = anchor = offset({std::min(at.row, doc.rows() - 1), at.col});
+    scrollY = top;
+    scrollX = left;
+    if (statusNote.empty()) statusNote = language.text(L"Reloaded", L"読み込み直しました。");
+    refresh(false);
+    return true;
+}
+
+void App::unfollow() {
+    // Waits for a callback that is running to return; the callback only posts a message.
+    if (watchWait) UnregisterWaitEx(std::exchange(watchWait, nullptr), INVALID_HANDLE_VALUE);
+    if (watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(std::exchange(watch, INVALID_HANDLE_VALUE));
+}
+
+void App::follow() {
+    unfollow();
+    disk = Disk::Same;
+    if (!main || path.empty()) return;
+    // A watch keeps its volume in use, which would stop removable media from being ejected, so only fixed
+    // drives are watched. Files elsewhere are examined when the window is activated and when they are saved.
+    wchar_t root[MAX_PATH + 1];
+    if (!GetVolumePathNameW(path.c_str(), root, _countof(root)) || GetDriveTypeW(root) != DRIVE_FIXED) return;
+    watch = FindFirstChangeNotificationW(folder(path).c_str(), FALSE,
+        FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE);
+    if (watch == INVALID_HANDLE_VALUE) return;
+    if (!RegisterWaitForSingleObject(&watchWait, watch, folderSignalled, watch, INFINITE, WT_EXECUTEONLYONCE)) {
+        watchWait = nullptr;
+        unfollow();
+    }
+}
+
+void App::awaitChange() {
+    if (watch == INVALID_HANDLE_VALUE) return;
+    if (watchWait) UnregisterWaitEx(std::exchange(watchWait, nullptr), INVALID_HANDLE_VALUE);
+    // FindNextChangeNotification fails once the folder itself is gone; closing the watch then lets go of it.
+    if (!FindNextChangeNotification(watch) ||
+        !RegisterWaitForSingleObject(&watchWait, watch, folderSignalled, watch, INFINITE, WT_EXECUTEONLYONCE)) {
+        watchWait = nullptr;
+        unfollow();
+    }
+}
+
+void App::checkDisk() {
+    if (path.empty()) return;
+    Stamp now;
+    if (!stampOf(path.c_str(), now)) return;
+    const Disk state = !now.exists ? Disk::Missing : now == doc.stamp() ? Disk::Same : Disk::Changed;
+    if (state == disk) return;
+    disk = state;
+    refreshTitle();
+    if (state == Disk::Changed)
+        note(language.text(L"ChangedOutside", L"他のプログラムがこのファイルを変更しました。F5 で読み込み直せます。"));
+    else if (state == Disk::Missing)
+        note(language.text(L"MissingOutside", L"このファイルは削除されたか、移動されました。"));
 }
 
 void App::spawn(const std::wstring& name) {
@@ -1532,9 +1649,7 @@ void App::command(UINT id) {
     }
     auto toggle = [&](bool& value, const wchar_t* name) { value = !value; setting(name, value); refresh(); };
     switch (id) {
-    case New:
-        if (confirm()) { doc.clear(); path.clear(); readOnly = false; applyProfile(); resetView(); }
-        break;
+    case New: spawn(); break;
     case Open: open(choosePath(false)); break;
     case Save: save(); break;
     case SaveAs: save(true); break;
@@ -1548,11 +1663,10 @@ void App::command(UINT id) {
         if (!path.empty()) {
             const auto mode = id == Reload ? Encoding::Auto : id == ReloadUtf8 ? Encoding::Utf8 : id == ReloadBom ? Encoding::Bom :
                 id == Reload932 ? Encoding::Cp932 : Encoding::Utf16Le;
-            const auto filename = path;
-            open(filename, mode);
+            if (!doc.dirty() || MessageBoxW(main, language.text(L"ConfirmReload", L"編集内容を破棄して読み込み直しますか？"),
+                L"TPadLike", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES) reload(mode);
         }
         break;
-    case NewWindow: spawn(); break;
     case Close: SendMessageW(main, WM_CLOSE, 0, 0); break;
     case SaveClose: if (save()) DestroyWindow(main); break;
     case ReadOnly: readOnly = !readOnly; refreshTitle(); refresh(); break;
@@ -1648,7 +1762,7 @@ void App::command(UINT id) {
             {std::to_wstring(doc.rows()), std::to_wstring(doc.length())}));
         break;
     case About:
-        MessageBoxW(main, language.text(L"AboutText", L"TPadLike 0.1.0\nUnicode テキストエディタ"), L"TPadLike", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(main, language.text(L"AboutText", L"TPadLike 0.2.0\nUnicode テキストエディタ"), L"TPadLike", MB_OK | MB_ICONINFORMATION);
         break;
     }
 }

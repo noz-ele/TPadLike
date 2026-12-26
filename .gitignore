@@ -2,4 +2,5 @@
 /tests/out/
 /TPadLike.exe
 /TPadLike.ini
-*.zip
+/TPadLike.zip
+/TPadLike-before-fixes.zip

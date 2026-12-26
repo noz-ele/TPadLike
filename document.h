@@ -45,6 +45,15 @@ struct Failure {
     std::wstring kept;
 };
 
+// A file's last write time and size, to tell whether it changed since the document read or wrote it.
+struct Stamp {
+    bool exists = false;
+    uint64_t written = 0, size = 0;
+    bool operator==(const Stamp&) const = default;
+};
+// False when the file can neither be examined nor told to be absent (access denied, a disconnected drive).
+bool stampOf(const wchar_t* path, Stamp& stamp);
+
 class Buffer {
 public:
     Buffer() = default;
@@ -124,6 +133,8 @@ public:
     bool substituted() const { return substituted_; }
     // The last load converted mixed line endings to the majority kind.
     bool unifiedNewlines() const { return unified_; }
+    // The file as the last successful load or save left it.
+    const Stamp& stamp() const { return stamp_; }
     uint64_t version() const { return serial_; }
     uint64_t textVersion() const { return textVersion_; }
     const LineEdit& lastLineEdit() const { return lastLineEdit_; }
@@ -154,6 +165,7 @@ private:
     size_t cursor_ = 0, used_ = 0;
     uint64_t serial_ = 0, saved_ = 0, generation_ = 0;
     bool substituted_ = false, unified_ = false;
+    Stamp stamp_;
 };
 
 }

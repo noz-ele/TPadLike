@@ -1,0 +1,10 @@
+title: TPadLike
+lang: ja
+baseurl: /TPadLike
+url: https://noz-ele.github.io
+repo: https://github.com/noz-ele/TPadLike
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default

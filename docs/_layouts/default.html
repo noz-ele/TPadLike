@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page.title | escape }} | TPadLike</title>
+  <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}">
+</head>
+<body id="top">
+<header><nav aria-label="メイン">
+  <a class="brand" href="{{ '/' | relative_url }}">TPadLike</a>
+  {% assign links = site.pages | sort: "order" %}
+  {% for item in links %}
+    {% if item.nav %}<a href="{{ item.url | relative_url }}"{% if page.url == item.url %} aria-current="page"{% endif %}>{{ item.nav }}</a>{% endif %}
+  {% endfor %}
+  <a href="{{ site.repo }}">GitHub ↗</a>
+</nav></header>
+<main{% if page.home %} class="home"{% endif %}>
+{{ content }}
+</main>
+<footer><a href="#top">ページ上部へ ↑</a>　<a href="{{ site.repo }}/blob/main/LICENSE">MIT License</a></footer>
+</body>
+</html>

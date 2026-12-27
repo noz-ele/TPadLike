@@ -1,3 +1,8 @@
+---
+nav: 開発情報
+order: 3
+title: 開発情報
+---
 # ビルドとソース
 
 ## ビルド
@@ -19,7 +24,7 @@
 | `ini.h` `ini.cpp` | INI ファイルの読み書き |
 | `TPadLike.rc` `resource.h` | ダイアログ、アイコン、バージョン情報 |
 | `TPadLike.manifest` | DPI 対応などの宣言 |
-| `tests\` | テスト。内容は [tests/README.md](../tests/README.md) |
+| `tests\` | テスト。内容は [tests/README.md](https://github.com/noz-ele/TPadLike/blob/main/tests/README.md) |
 | `Profiles.ini` | 拡張子別プロファイルのサンプル |
 | `Language_en.ini` | 英語の表示文字列。キーの一覧を兼ねる |
 

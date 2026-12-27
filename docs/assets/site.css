@@ -1,0 +1,41 @@
+* { box-sizing: border-box; }
+body { margin: 0; color: #17293d; background: #fafcfe; font: 16px/1.9 "Yu Gothic UI", Meiryo, sans-serif; }
+a { color: #075f86; text-underline-offset: .23em; }
+a:hover { color: #003b52; }
+header { background: #101e32; }
+nav, main, footer { width: min(92%, 1080px); margin: auto; }
+nav { display: flex; align-items: center; gap: clamp(12px,3vw,36px); padding: 16px 0; flex-wrap: wrap; }
+nav a { color: #edf7ff; text-decoration: none; font-size: .92rem; }
+nav a:hover, nav a[aria-current] { color: #77e0cf; text-decoration: underline; }
+.brand { font: bold 1.4rem system-ui,sans-serif; margin-right: auto; }
+.brand::before { content: ""; display: inline-block; background: #77e0cf; height: 1em; width: 4px; margin-right: 9px; vertical-align: -.1em; }
+main { padding: 36px 0 64px; overflow-wrap: anywhere; }
+h1, h2, h3 { line-height: 1.45; }
+h1 { font-size: clamp(1.7rem,4vw,2.3rem); }
+h2 { margin-top: 2em; padding-top: 1.2em; border-top: 1px solid #c8d7e2; font-size: 1.38rem; }
+h3 { margin-top: 2em; }
+li { margin-block: .55em; }
+ul, ol { padding-left: 1.6em; }
+.hero { display: grid; grid-template-columns: 2fr 3fr; gap: 5%; align-items: center; padding-top: 28px; }
+.hero h1 { font: bold clamp(3rem,6vw,4.4rem)/1.15 system-ui,sans-serif; letter-spacing: -.05em; margin: 0; }
+.platform { color: #00695e; font-weight: bold; margin: 0 0 .6em; }
+.download { display: inline-block; color: white; background: #006e64; padding: .65em 1.35em; border-radius: 6px; text-decoration: none; font-weight: bold; }
+.download:hover { color: white; background: #004f48; }
+figure { margin: 0; }
+img { width: 100%; height: auto; display: block; border-radius: 8px; box-shadow: 0 12px 28px #13264024; }
+figcaption, .note { font-size: .85rem; color: #495e71; margin: .8em 0 0; }
+table { display: block; overflow-x: auto; border-collapse: collapse; background: white; font-size: .93rem; overflow-wrap: normal; }
+th, td { border: 1px solid #c8d7e2; padding: .5em .8em; vertical-align: top; }
+th { background: #e7f0f6; }
+td:last-child { min-width: 15em; }
+code { background: #e8eff5; padding: .1em .25em; border-radius: 3px; }
+pre { background: #101e32; color: #eff7ff; padding: 1em; overflow-x: auto; }
+pre code { background: transparent; padding: 0; }
+footer { padding: 24px 0; border-top: 1px solid #c8d7e2; }
+@media (max-width: 800px) {
+  .hero { display: block; padding-top: 0; }
+  figure { margin-top: 2em; }
+  .brand { width: 100%; }
+  nav a { font-size: .85rem; }
+  main { padding-top: 24px; }
+}

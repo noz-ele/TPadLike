@@ -1467,9 +1467,7 @@ void App::drop(HDROP handle) {
         const UINT length = DragQueryFileW(handle, i, nullptr, 0);
         std::wstring name(length + 1, L'\0');
         name.resize(DragQueryFileW(handle, i, name.data(), length + 1));
-        if (name.empty()) continue;
-        if (i == 0) { if (!open(name)) break; }
-        else spawn(name);
+        if (!name.empty()) spawn(name);
     }
 }
 
@@ -1762,7 +1760,7 @@ void App::command(UINT id) {
             {std::to_wstring(doc.rows()), std::to_wstring(doc.length())}));
         break;
     case About:
-        MessageBoxW(main, language.text(L"AboutText", L"TPadLike 0.2.0\nUnicode テキストエディタ"), L"TPadLike", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(main, language.text(L"AboutText", L"TPadLike 0.2.1\nUnicode テキストエディタ"), L"TPadLike", MB_OK | MB_ICONINFORMATION);
         break;
     }
 }
